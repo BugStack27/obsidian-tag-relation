@@ -185,6 +185,31 @@
 	white-space: nowrap;
 }
 
+/* Per-group "create a note with these tags" action. */
+.tag-relation-view .tag-relation-group-create {
+	flex-shrink: 0;
+	display: flex;
+	align-items: center;
+	justify-content: center;
+	width: 20px;
+	height: 20px;
+	border-radius: var(--radius-s);
+	color: var(--text-faint);
+	transition:
+		background-color 0.15s ease,
+		color 0.15s ease;
+}
+
+.tag-relation-view .tag-relation-group-create:hover {
+	background-color: var(--background-modifier-hover);
+	color: var(--text-accent);
+}
+
+.tag-relation-view .tag-relation-group-create svg {
+	width: 14px;
+	height: 14px;
+}
+
 .tag-relation-view .tag-relation-group-files.is-collapsed {
 	display: none;
 }

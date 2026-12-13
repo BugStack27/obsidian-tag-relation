@@ -5,12 +5,14 @@ import {
 	ItemView,
 	Menu,
 	Notice,
+	Platform,
 	TAbstractFile,
 	TFile,
 	WorkspaceLeaf,
 	setIcon,
 } from 'obsidian';
 import type TagRelationPlugin from './main';
+import { NewRelatedNoteModal } from './note-creator';
 import { collectNoteTagState, computeRelationGroups, RelationGroup, SortBy } from './relations';
 import { getFileSummary } from './summary';
 
@@ -424,6 +426,15 @@ export class TagRelationView extends ItemView implements HoverParent {
 			el.setText(`${group.files.length} 篇`),
 		);
 
+		// New notes need the shared tags, so the action lives on the group.
+		const createEl = header.createDiv('tag-relation-group-create');
+		setIcon(createEl, 'file-plus');
+		createEl.setAttribute('aria-label', '新建笔记并带上这些标签');
+		createEl.addEventListener('click', (event) => {
+			event.stopPropagation();
+			this.openNewNoteModal(group);
+		});
+
 		const listEl = groupEl.createDiv('tag-relation-group-files');
 		if (collapsed) listEl.addClass('is-collapsed');
 		for (const file of group.files) {
@@ -443,6 +454,19 @@ export class TagRelationView extends ItemView implements HoverParent {
 			listEl.toggleClass('is-collapsed', nowCollapsed);
 			setIcon(toggleEl, nowCollapsed ? 'chevron-right' : 'chevron-down');
 		});
+	}
+
+	/**
+	 * Create a note that inherits this group's shared tags. It lands in the
+	 * folder of the note the panel is showing, so the new note sits next to
+	 * the one it was derived from.
+	 */
+	private openNewNoteModal(group: RelationGroup): void {
+		new NewRelatedNoteModal(
+			this.app,
+			this.currentFile?.parent?.path ?? '',
+			group.sharedTags,
+		).open();
 	}
 
 	private renderTag(parent: HTMLElement, tag: string): void {
@@ -519,6 +543,13 @@ export class TagRelationView extends ItemView implements HoverParent {
 			event.preventDefault();
 			void this.app.workspace.getLeaf(true).openFile(file);
 		});
+		// Right-click opens the same menu Obsidian's file explorer opens, so the
+		// commands (new tab, split, plugin entries) are official and stay in sync.
+		row.addEventListener('contextmenu', (event) => {
+			event.preventDefault();
+			event.stopPropagation();
+			this.showFileMenu(event, file);
+		});
 		// Native page preview hover (requires "Page preview" core plugin).
 		linkEl.addEventListener('mouseover', (event) => {
 			this.app.workspace.trigger('hover-link', {
@@ -542,6 +573,69 @@ export class TagRelationView extends ItemView implements HoverParent {
 				if (summaryEl.isConnected) summaryEl.setText(text);
 			});
 		}
+	}
+
+	/**
+	 * The right-click menu: only the open commands. Obsidian's file menu is
+	 * deliberately not triggered here — the core entries it would add (local
+	 * graph, backlinks, outline, properties) act on the main note, not on the
+	 * note that was right-clicked, which reads as a bug in this panel.
+	 */
+	private showFileMenu(event: MouseEvent, file: TFile): void {
+		const menu = new Menu();
+		menu.addItem((item) =>
+			item
+				.setTitle('在新标签页中打开')
+				.setIcon('plus')
+				.onClick(() =>
+					void this.app.workspace.getLeaf('tab').openFile(file, { active: true }),
+				),
+		);
+		menu.addItem((item) =>
+			item
+				.setTitle('在右侧分屏打开')
+				.setIcon('separator-vertical')
+				.onClick(() => void this.openInSplit(file, 'vertical')),
+		);
+		menu.addItem((item) =>
+			item
+				.setTitle('在下方分屏打开')
+				.setIcon('separator-horizontal')
+				.onClick(() => void this.openInSplit(file, 'horizontal')),
+		);
+		// Popout windows only exist on desktop.
+		if (Platform.isDesktopApp) {
+			menu.addItem((item) =>
+				item
+					.setTitle('在新窗口中打开')
+					.setIcon('app-window')
+					.onClick(() =>
+						void this.app.workspace
+							.getLeaf('window')
+							.openFile(file, { active: true }),
+					),
+			);
+		}
+		menu.showAtMouseEvent(event);
+	}
+
+	/**
+	 * Split the editing area and open the note there. The panel lives in a side
+	 * dock, so the split is anchored on the main area's own leaf: anchoring on
+	 * this view's leaf would split the sidebar in half instead.
+	 */
+	private async openInSplit(
+		file: TFile,
+		direction: 'vertical' | 'horizontal',
+	): Promise<void> {
+		const { workspace } = this.app;
+		const anchor = workspace.getMostRecentLeaf(workspace.rootSplit);
+		const leaf = anchor
+			? workspace.createLeafBySplit(anchor, direction)
+			: workspace.getLeaf('split', direction);
+		// `active: true` makes the new split the active document, which is what
+		// lets the panel's file-open handler follow the note that just opened.
+		await leaf.openFile(file, { active: true });
 	}
 
 	private async loadSummary(file: TFile): Promise<string> {
